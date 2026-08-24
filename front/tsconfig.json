@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"],
+      "@sim/*": ["../sim/*"]
+    }
+  },
+  "include": ["src", "../sim", "vite.config.ts", "vitest.config.ts"]
+}
