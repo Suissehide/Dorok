@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # Installation à la racine : le lockfile des workspaces y vit, et c'est
+      # `<racine>/node_modules` qui rend les outils résolvables depuis `sim/`,
+      # qui n'a pas de package.json à lui.
+      - run: npm ci
+
+      # L'empreinte de `sim/` est committée. Si la régénérer produit un diff,
+      # quelqu'un a modifié la simulation sans la régénérer, et les replays
+      # enregistrés sous l'ancienne valeur seraient rejoués sous une autre.
+      # C'est la vérification la moins chère du lot : elle passe en premier.
+      - run: npm run version:sim
+        working-directory: front
+      - run: git diff --exit-code sim/version.generated.ts
+
+      - run: npm run lint
+        working-directory: front
+      - run: npm run typecheck
+        working-directory: front
+      - run: npm test
+        working-directory: front
+      - run: npm run build
+        working-directory: front
