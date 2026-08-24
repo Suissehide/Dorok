@@ -50,6 +50,15 @@ describe('grid', () => {
     for (const v of DIRECTIONS) {
       expect(Math.abs(v.dx) + Math.abs(v.dy)).toBe(1)
     }
+    // L'ordre est normatif : l'événement shockwave émet ses ennemis poussés
+    // dans cet ordre, et le rendu l'utilise pour animer. Permuter l'ordre
+    // casse l'animation sans que les tests le détectent.
+    expect(DIRECTIONS).toEqual([
+      { dx: 1, dy: 0 },
+      { dx: -1, dy: 0 },
+      { dx: 0, dy: 1 },
+      { dx: 0, dy: -1 },
+    ])
   })
 
   it('donne une clé unique par case', () => {
