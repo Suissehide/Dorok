@@ -33,13 +33,18 @@ function sourceFiles(dir: string): string[] {
  */
 describe('pureté de la simulation', () => {
   const FORBIDDEN = [
-    { pattern: /Math\s*\.\s*random\s*\(/, name: 'Math.random()', use: 'sim/rng.ts' },
+    { pattern: /Math\s*\.\s*random\b/, name: 'Math.random', use: 'sim/rng.ts' },
     {
-      pattern: /\{[^}]*\brandom\b[^}]*\}\s*=\s*Math/,
+      pattern: /\{[^}]*\brandom\b[^}]*\}\s*=\s*(?:globalThis\s*\.\s*)?Math\b/,
       name: 'déstructuration de Math.random',
       use: 'sim/rng.ts',
     },
     { pattern: /Math\s*\[\s*['"]random['"]\s*\]/, name: "Math['random']", use: 'sim/rng.ts' },
+    {
+      pattern: /=\s*(?:globalThis\s*\.\s*)?Math\s*(?:$|[;\n])/m,
+      name: 'alias de Math',
+      use: 'sim/rng.ts — un alias contourne tous les motifs ci-dessus',
+    },
     {
       pattern: /\bDate\s*\.\s*now\s*\(/,
       name: 'Date.now()',
@@ -56,6 +61,11 @@ describe('pureté de la simulation', () => {
       use: 'rien — la simulation ignore le navigateur',
     },
     {
+      pattern: /\bcrypto\s*\.\s*(getRandomValues|randomUUID|randomBytes|subtle)\b/,
+      name: 'crypto — une source d’entropie',
+      use: 'sim/rng.ts',
+    },
+    {
       pattern: /['"]pixi\.js['"]/,
       name: 'référence à pixi.js',
       use: 'rien — le rendu vit dans front/src/render/',
@@ -67,7 +77,7 @@ describe('pureté de la simulation', () => {
       // ancré, et tout commentaire mentionnant un de ces dossiers — dans un
       // dépôt où chaque commentaire est en français — se ferait accuser à tort.
       pattern:
-        /\b(?:require|from|import)(?:\.resolve)?\s*\(?\s*['"`][^'"`]*\/(render|ui|app|audio)\//,
+        /\b(?:require|from|import)(?:\.resolve)?\s*\(?\s*['"`][^'"`]*\/(render|ui|app|audio)(\/|['"`])/,
       name: 'import de render/ui/app/audio',
       use: 'rien — la simulation ne connaît personne',
     },
@@ -95,7 +105,9 @@ describe('pureté de la simulation', () => {
 
   it("ne laisse sim/ dépendre d'aucun paquet", () => {
     const imports = sourceFiles(SIM_DIR).flatMap((file) => [
-      ...readFileSync(file, 'utf8').matchAll(/\bfrom\s+['"]([^'"]+)['"]/g),
+      ...readFileSync(file, 'utf8').matchAll(
+        /(?:\bfrom\s+|\bimport\s*\(\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]/g,
+      ),
     ])
     for (const match of imports) {
       const specifier = match[1] ?? ''

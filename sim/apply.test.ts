@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { Action } from './action'
 import { applyAction, newGame } from './apply'
 import { LEAP_COOLDOWN, VORTEX_COOLDOWN } from './data/difficulty'
 import { DEFAULT_KIND } from './data/enemies'
@@ -30,29 +31,87 @@ describe('newGame', () => {
 })
 
 describe('une action refusée', () => {
-  it('ne consomme pas le tour et ne laisse aucune trace', () => {
+  // Le commentaire d'`apply.ts` affirme que les trois résolutions valident avant
+  // de muter quoi que ce soit. Trois cas ne suffisaient pas à le garder : en
+  // hissant l'affectation du cooldown au-dessus d'une garde dans `vortex.ts` ou
+  // `leap.ts`, la suite entière restait verte pendant qu'un joueur perdait son
+  // Aspiration sur un clic hors portée. Un cas par raison de refus, donc.
+  const REFUSALS: { name: string; setup: (s: GameState) => void; action: Action }[] = [
+    {
+      name: 'Pas hors plateau',
+      setup: (s) => {
+        s.player = { x: 0, y: 4 }
+      },
+      action: { t: 'step', to: { x: -1, y: 4 } },
+    },
+    {
+      name: 'Pas sur un obstacle',
+      setup: (s) => {
+        s.obstacles = [{ x: 5, y: 4 }]
+      },
+      action: { t: 'step', to: { x: 5, y: 4 } },
+    },
+    {
+      name: 'Pas sur une braise',
+      setup: (s) => {
+        s.embers.push({ id: 9, cell: { x: 5, y: 4 }, bias: 0 })
+      },
+      action: { t: 'step', to: { x: 5, y: 4 } },
+    },
+    {
+      name: 'Pas à plus d’une case',
+      setup: () => {},
+      action: { t: 'step', to: { x: 6, y: 4 } },
+    },
+    {
+      name: 'Bond qui n’est pas en ligne droite',
+      setup: () => {},
+      action: { t: 'leap', to: { x: 6, y: 6 } },
+    },
+    {
+      name: 'Bond vers une case occupée',
+      setup: (s) => {
+        s.obstacles = [{ x: 6, y: 4 }]
+      },
+      action: { t: 'leap', to: { x: 6, y: 4 } },
+    },
+    {
+      name: 'Bond sous cooldown',
+      setup: (s) => {
+        s.cooldowns.leap = 2
+      },
+      action: { t: 'leap', to: { x: 6, y: 4 } },
+    },
+    {
+      name: 'Aspiration hors de portée de visée',
+      setup: () => {},
+      action: { t: 'vortex', target: { x: 8, y: 4 } },
+    },
+    {
+      name: 'Aspiration sous cooldown',
+      setup: (s) => {
+        s.cooldowns.vortex = 2
+      },
+      action: { t: 'vortex', target: { x: 6, y: 4 } },
+    },
+  ]
+
+  it.each(REFUSALS)('$name : rien n’est consommé, rien n’est raconté', ({ setup, action }) => {
     const state = bare()
-    state.obstacles = [{ x: 5, y: 4 }]
+    setup(state)
     const before = JSON.stringify(state)
-    const result = applyAction(state, { t: 'step', to: { x: 5, y: 4 } })
+    const result = applyAction(state, action)
     expect(result.ok).toBe(false)
     expect(result.events).toEqual([])
-    expect(JSON.stringify(state)).toBe(before)
-  })
-
-  it('vaut aussi pour un Bond et une Aspiration sous cooldown', () => {
-    const state = bare()
-    state.cooldowns = { leap: 2, vortex: 2 }
-    const before = JSON.stringify(state)
-    expect(applyAction(state, { t: 'leap', to: { x: 6, y: 4 } }).ok).toBe(false)
-    expect(applyAction(state, { t: 'vortex', target: { x: 6, y: 4 } }).ok).toBe(false)
     expect(JSON.stringify(state)).toBe(before)
   })
 
   it('refuse toute action une fois la partie terminée', () => {
     const state = bare()
     state.over = true
-    expect(applyAction(state, { t: 'step', to: { x: 4, y: 4 } }).ok).toBe(false)
+    const before = JSON.stringify(state)
+    expect(applyAction(state, { t: 'step', to: state.player }).ok).toBe(false)
+    expect(JSON.stringify(state)).toBe(before)
   })
 })
 

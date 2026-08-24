@@ -28,7 +28,16 @@
                 },
                 "patterns": [
                   {
-                    "group": ["**/render/**", "**/ui/**", "**/app/**", "**/audio/**"],
+                    "group": [
+                      "**/render/**",
+                      "**/render",
+                      "**/ui/**",
+                      "**/ui",
+                      "**/app/**",
+                      "**/app",
+                      "**/audio/**",
+                      "**/audio"
+                    ],
                     "message": "sim/ ne connaît ni le rendu, ni l'UI, ni l'app, ni l'audio."
                   }
                 ]
@@ -41,7 +50,8 @@
                   "window": "sim/ ne touche pas au navigateur.",
                   "document": "sim/ ne touche pas au navigateur.",
                   "performance": "sim/ ne lit pas le temps réel.",
-                  "localStorage": "sim/ ne persiste rien."
+                  "localStorage": "sim/ ne persiste rien.",
+                  "crypto": "sim/ ne tire aucune entropie hors de rng.ts."
                 }
               }
             }

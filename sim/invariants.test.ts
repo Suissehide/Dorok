@@ -4,7 +4,7 @@ import { applyAction, newGame } from './apply'
 import { ARDEUR_MAX } from './data/difficulty'
 import { allCells, inBounds, manhattan, SIZE, sameCell } from './grid'
 import { rngInt } from './rng'
-import type { GameState } from './state'
+import { type GameState, isFree } from './state'
 
 /**
  * Politique minimale de survie : frapper un gobelin adjacent, sinon s'éloigner
@@ -17,6 +17,18 @@ import type { GameState } from './state'
  * au minimum survivre pour traverser un meurtre, une onde de choc, un renfort et
  * un passage de vague, c'est-à-dire les situations que ces invariants existent
  * pour surveiller.
+ *
+ * Cette politique est délibérément dupliquée avec celle de
+ * `sim/scripts/gen-golden.ts`, et les deux ne doivent pas être factorisées
+ * derrière un même utilitaire : un tel utilitaire devrait vivre dans `sim/`
+ * proprement dit, alors que `sim/scripts/**` est exclu à la fois du filet de
+ * pureté (`purity.test.ts`) et du hash de source (`sim-source-hash.ts`) — y
+ * loger ce pilote ferait qu'une simple retouche de bot change `SIM_VERSION` et
+ * invalide tous les rejeux enregistrés, pour une modification qui ne touche
+ * aucune règle. Les deux politiques veulent d'ailleurs des choses opposées : le
+ * bot du golden veut UNE partie plausible et figée, la promenade des invariants
+ * veut de la variété et garde, pour cela, une branche aléatoire que le bot du
+ * golden ne doit jamais avoir.
  */
 function choose(state: GameState, rng: number): { action: Action; rng: number } {
   const adjacent = state.enemies.find((e) => manhattan(e.cell, state.player) === 1)
@@ -34,7 +46,7 @@ function choose(state: GameState, rng: number): { action: Action; rng: number } 
       { x: state.player.x, y: state.player.y + 1 },
       { x: state.player.x, y: state.player.y - 1 },
     ]
-      .filter(inBounds)
+      .filter((c) => inBounds(c) && isFree(state, c))
       .sort((a, b) => manhattan(b, nearest.cell) - manhattan(a, nearest.cell))[0]
     if (away !== undefined) {
       return { action: { t: 'step', to: away }, rng }
@@ -77,8 +89,11 @@ describe('invariants', () => {
     // un seul meurtre. On assure donc que la promenade atteint réellement les
     // situations que les invariants ci-dessous surveillent.
     //
-    // Seuils posés sous des valeurs mesurées : 16 graines donnent 214 états,
-    // jusqu'au tour 29, avec meurtres, Ardeur, renforts et passage de vague.
+    // Seuils posés sous des valeurs mesurées : 16 graines donnent 256 états,
+    // jusqu'au tour 43, avec meurtres, Ardeur, renforts et passage de vague.
+    // (214 états, tour 29, avant que `choose` filtre aussi par `isFree` : les
+    // graines 404 et 5150 s'y bloquaient sur un même Pas illégal proposé
+    // indéfiniment, jusqu'à épuiser leur budget `attempts` sans jamais mourir.)
     expect(RUNS.length).toBeGreaterThan(150)
     expect(RUNS.some((s) => s.enemies.length > 0)).toBe(true)
     expect(RUNS.some((s) => s.stats.kills > 0)).toBe(true)
@@ -86,6 +101,10 @@ describe('invariants', () => {
     expect(RUNS.some((s) => s.wave > 1)).toBe(true)
     expect(RUNS.some((s) => s.turn > 20)).toBe(true)
     expect(RUNS.some((s) => s.over)).toBe(true)
+    // Le commentaire de couverture au-dessus revendique que la promenade
+    // atteint les renforts ; rien ne le vérifiait. Satisfait aujourd'hui par la
+    // graine 7, qui atteint 1 renfort au tour 29.
+    expect(RUNS.some((s) => s.stats.reinforcements > 0)).toBe(true)
   })
 
   it('ne met jamais deux gobelins sur la même case', () => {
@@ -120,6 +139,10 @@ describe('invariants', () => {
       for (const ember of state.embers) {
         expect(state.obstacles.some((o) => sameCell(o, ember.cell))).toBe(false)
         expect(state.enemies.some((e) => sameCell(e.cell, ember.cell))).toBe(false)
+        // Le §3.4 le nomme explicitement : « un gobelin pourrait éclore sous un
+        // autre — ou sous le joueur ». La case du joueur est le cas que ce test
+        // ne couvrait pas.
+        expect(sameCell(state.player, ember.cell)).toBe(false)
         expect(state.embers.filter((b) => sameCell(b.cell, ember.cell))).toHaveLength(1)
       }
     }
