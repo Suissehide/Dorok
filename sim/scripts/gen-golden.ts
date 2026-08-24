@@ -12,12 +12,26 @@ import type { Action } from '../action'
 import { applyAction, newGame } from '../apply'
 import { inBounds, manhattan } from '../grid'
 import { makeReplay, withAction } from '../replay/format'
-import type { GameState } from '../state'
+import { type GameState, isFree } from '../state'
 
 const SEED = 20260824
 const MAX_TURNS = 400
 
-/** Frapper si l'on peut, sinon s'éloigner du plus proche, sinon attendre. */
+/**
+ * Frapper si l'on peut, sinon s'éloigner du plus proche, sinon attendre.
+ *
+ * Cette politique est délibérément dupliquée avec celle de
+ * `sim/invariants.test.ts`, et les deux ne doivent pas être factorisées
+ * derrière un même utilitaire : un tel utilitaire devrait vivre dans `sim/`
+ * proprement dit, alors que `sim/scripts/**` est exclu à la fois du filet de
+ * pureté (`purity.test.ts`) et du hash de source (`sim-source-hash.ts`) — y
+ * loger ce pilote ferait qu'une simple retouche de bot change `SIM_VERSION` et
+ * invalide tous les rejeux enregistrés, pour une modification qui ne touche
+ * aucune règle. Les deux politiques veulent d'ailleurs des choses opposées : ce
+ * bot-ci veut UNE partie plausible et figée, la promenade des invariants veut
+ * de la variété et garde, pour cela, une branche aléatoire que ce bot ne doit
+ * jamais avoir.
+ */
 function choose(state: GameState): Action {
   const adjacent = state.enemies.filter((e) => manhattan(e.cell, state.player) === 1)
   const first = adjacent[0]
@@ -35,7 +49,7 @@ function choose(state: GameState): Action {
       { x: state.player.x, y: state.player.y + 1 },
       { x: state.player.x, y: state.player.y - 1 },
     ]
-      .filter(inBounds)
+      .filter((c) => inBounds(c) && isFree(state, c))
       .sort((a, b) => manhattan(b, nearest.cell) - manhattan(a, nearest.cell))[0]
     if (away !== undefined) {
       return { t: 'step', to: away }

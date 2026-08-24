@@ -50,8 +50,16 @@ describe('partie de référence', () => {
     // un coup d'anticipation comme celui du §3.10 — c'est un travail du lot 10,
     // qui est de toute façon celui qui rerèglera `difficulty.ts`.
     expect(state.turn).toBeGreaterThan(10)
-    expect(state.level).toBeGreaterThanOrEqual(1)
+    expect(state.level).toBe(1)
     expect(state.stats.kills).toBeGreaterThan(0)
     expect(state.stats.bestArdeur).toBeGreaterThan(0)
+  })
+
+  it('ne rejoue jamais une action refusée', () => {
+    // Sans ce garde-fou, une action enregistrée qui ne s'exécute pas réellement
+    // — parce que les règles ont changé sous le replay, ou qu'un enregistreur a
+    // laissé passer un coup illégal — passerait inaperçue : le replay continue
+    // quand même, et seul l'état final serait éventuellement faux.
+    expect(runReplay(replay).refused).toBe(0)
   })
 })

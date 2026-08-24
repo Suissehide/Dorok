@@ -189,6 +189,10 @@ describe('advanceIfCleared', () => {
     state.wave = 1
     state.par = 14
     state.turnInWave = 10
+    // Le §3.7 dit les cooldowns remis à zéro au changement de *niveau*, pas
+    // entre deux vagues d'un même niveau. Sans cooldowns non nuls posés ici, ce
+    // test ne distingue pas des cooldowns conservés de cooldowns remis à zéro.
+    state.cooldowns = { leap: 2, vortex: 3 }
     const events: SimEvent[] = []
     advanceIfCleared(state, events)
     expect(events).toContainEqual({ t: 'wave-clear', wave: 1, turnsUsed: 10, par: 14 })
@@ -196,6 +200,7 @@ describe('advanceIfCleared', () => {
     expect(state.wave).toBe(2)
     expect(state.embers.length).toBe(enemiesInWave(1, 2))
     expect(state.level).toBe(1)
+    expect(state.cooldowns).toEqual({ leap: 2, vortex: 3 })
   })
 
   it('passe au niveau suivant après la dernière vague', () => {
