@@ -6,6 +6,9 @@
   "javascript": {
     "formatter": { "semicolons": "asNeeded", "quoteStyle": "single" }
   },
+  "css": {
+    "formatter": { "quoteStyle": "single" }
+  },
   "linter": {
     "enabled": true,
     "rules": { "recommended": true }
