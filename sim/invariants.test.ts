@@ -2,35 +2,90 @@ import { describe, expect, it } from 'vitest'
 import { type Action, decodeAction } from './action'
 import { applyAction, newGame } from './apply'
 import { ARDEUR_MAX } from './data/difficulty'
-import { allCells, sameCell } from './grid'
+import { allCells, inBounds, manhattan, SIZE, sameCell } from './grid'
 import { rngInt } from './rng'
 import type { GameState } from './state'
 
-/** Joue au hasard parmi les 243 actions encodables, en ignorant les refus. */
-function playRandomly(seed: number, turns: number): GameState[] {
+/**
+ * Politique minimale de survie : frapper un gobelin adjacent, sinon s'éloigner
+ * du plus proche, sinon jouer au hasard.
+ *
+ * Un pilote **purement** aléatoire ne convient pas, et ça a été mesuré : sur ces
+ * graines il meurt aux tours 1 à 4 sans jamais tuer un gobelin, et les invariants
+ * n'observent alors qu'une poignée de positions d'ouverture — répétées des
+ * centaines de fois, parce qu'une action refusée ne change rien à l'état. Il faut
+ * au minimum survivre pour traverser un meurtre, une onde de choc, un renfort et
+ * un passage de vague, c'est-à-dire les situations que ces invariants existent
+ * pour surveiller.
+ */
+function choose(state: GameState, rng: number): { action: Action; rng: number } {
+  const adjacent = state.enemies.find((e) => manhattan(e.cell, state.player) === 1)
+  if (adjacent !== undefined) {
+    return { action: { t: 'step', to: adjacent.cell }, rng }
+  }
+
+  const nearest = [...state.enemies].sort(
+    (a, b) => manhattan(a.cell, state.player) - manhattan(b.cell, state.player),
+  )[0]
+  if (nearest !== undefined) {
+    const away = [
+      { x: state.player.x + 1, y: state.player.y },
+      { x: state.player.x - 1, y: state.player.y },
+      { x: state.player.x, y: state.player.y + 1 },
+      { x: state.player.x, y: state.player.y - 1 },
+    ]
+      .filter(inBounds)
+      .sort((a, b) => manhattan(b, nearest.cell) - manhattan(a, nearest.cell))[0]
+    if (away !== undefined) {
+      return { action: { t: 'step', to: away }, rng }
+    }
+  }
+
+  // Plateau vide : une action au hasard, pour que la promenade explore aussi les
+  // Bonds et les aspirations plutôt que de seulement fuir et frapper.
+  const roll = rngInt(rng, 3 * SIZE * SIZE)
+  return { action: decodeAction(roll.value), rng: roll.state }
+}
+
+function playGame(seed: number, turns: number): GameState[] {
   const { state } = newGame(seed)
   const seen: GameState[] = [structuredClone(state)]
   let rng = seed ^ 0x9e3779b9
-  for (let i = 0; i < turns && !state.over; i += 1) {
-    const roll = rngInt(rng, 3 * 81)
-    rng = roll.state
-    let action: Action
-    try {
-      action = decodeAction(roll.value)
-    } catch {
-      continue
+  let attempts = 0
+  // Une action refusée ne consomme pas de tour ; elle ne doit donc pas consommer
+  // le budget non plus. Le garde-fou sur `attempts` empêche une politique qui ne
+  // proposerait que des coups illégaux de boucler indéfiniment.
+  while (seen.length <= turns && !state.over && attempts < turns * 50) {
+    attempts += 1
+    const chosen = choose(state, rng)
+    rng = chosen.rng
+    if (applyAction(state, chosen.action).ok) {
+      seen.push(structuredClone(state))
     }
-    applyAction(state, action)
-    seen.push(structuredClone(state))
   }
   return seen
 }
 
-const RUNS = [1, 2, 3, 7, 42, 1337].flatMap((seed) => playRandomly(seed, 300))
+const SEEDS = [1, 2, 3, 7, 11, 17, 42, 99, 123, 404, 1337, 2024, 5150, 8080, 9001, 31337]
+const RUNS = SEEDS.flatMap((seed) => playGame(seed, 300))
 
 describe('invariants', () => {
   it('a bien traversé des états variés', () => {
-    expect(RUNS.length).toBeGreaterThan(500)
+    // Compter les états ne suffit pas, et c'est l'erreur que faisait la version
+    // précédente : elle en comptait 559, dont environ 540 étaient des doublons
+    // produits par des actions refusées, pour six parties mortes au tour 4 sans
+    // un seul meurtre. On assure donc que la promenade atteint réellement les
+    // situations que les invariants ci-dessous surveillent.
+    //
+    // Seuils posés sous des valeurs mesurées : 16 graines donnent 214 états,
+    // jusqu'au tour 29, avec meurtres, Ardeur, renforts et passage de vague.
+    expect(RUNS.length).toBeGreaterThan(150)
+    expect(RUNS.some((s) => s.enemies.length > 0)).toBe(true)
+    expect(RUNS.some((s) => s.stats.kills > 0)).toBe(true)
+    expect(RUNS.some((s) => s.ardeur > 0)).toBe(true)
+    expect(RUNS.some((s) => s.wave > 1)).toBe(true)
+    expect(RUNS.some((s) => s.turn > 20)).toBe(true)
+    expect(RUNS.some((s) => s.over)).toBe(true)
   })
 
   it('ne met jamais deux gobelins sur la même case', () => {

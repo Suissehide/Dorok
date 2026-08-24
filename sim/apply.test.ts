@@ -185,10 +185,30 @@ describe('la prévisualisation du §5.4', () => {
     expect(JSON.stringify(state)).toBe(before)
   })
 
-  it('donne exactement le même résultat que l’action réelle, hasard compris', () => {
+  it('donne exactement le même résultat que l’action réelle', () => {
     const { state } = newGame(7)
     const preview = applyAction(structuredClone(state), { t: 'step', to: state.player })
     const real = applyAction(state, { t: 'step', to: state.player })
+    expect(preview.state).toEqual(real.state)
+    expect(preview.events).toEqual(real.events)
+  })
+
+  it('reste exact quand l’action consomme du hasard', () => {
+    // Le test précédent joue un tour qui ne tire rien — ni apparition, ni
+    // renfort, ni passage de vague — donc il passerait aussi bien si le clone
+    // partageait son `rngState` avec la partie réelle, ou l'ignorait. Or c'est
+    // exactement la propriété sur laquelle repose toute la prévisualisation du
+    // §5.4. Ici on tue le dernier gobelin : le plateau se vide, la vague
+    // suivante démarre, `spawnEmber` tire — et le hasard doit avancer
+    // identiquement des deux côtés.
+    const state = bare()
+    state.enemies.push({ id: 1, kind: DEFAULT_KIND, cell: { x: 5, y: 4 }, bias: 0 })
+    const before = state.rngState
+
+    const preview = applyAction(structuredClone(state), { t: 'step', to: { x: 5, y: 4 } })
+    const real = applyAction(state, { t: 'step', to: { x: 5, y: 4 } })
+
+    expect(real.state.rngState).not.toBe(before)
     expect(preview.state).toEqual(real.state)
     expect(preview.events).toEqual(real.events)
   })

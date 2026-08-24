@@ -1406,6 +1406,11 @@ describe('occupantAt', () => {
 
   it('reconnaît le joueur, un gobelin et une braise', () => {
     const state = createGame(42)
+    // On vide les obstacles : ce test porte sur l'aiguillage d'`occupantAt`, pas
+    // sur la disposition que la graine 42 tire. Les laisser en place ferait
+    // dépendre le test de l'arène — et (0,0) comme (8,8) sont justement des
+    // obstacles dans « la diagonale », celle que cette graine charge.
+    state.obstacles = []
     state.enemies.push({ id: 1, kind: DEFAULT_KIND, cell: { x: 0, y: 0 }, bias: 0 })
     state.embers.push({ id: 2, cell: { x: 8, y: 8 }, bias: 1 })
     expect(occupantAt(state, START)).toBe('player')
@@ -2075,12 +2080,14 @@ describe('onde de choc', () => {
   })
 
   it('laisse sur place un voisin bloqué par le bord du plateau', () => {
+    // Le gobelin doit être poussé VERS le bord, donc se tenir entre le mort et
+    // lui : mort en (1,4), gobelin en (0,4), destination (−1,4) — hors plateau.
     const state = bare()
     state.player = { x: 4, y: 4 }
-    put(state, 1, { x: 1, y: 4 })
+    put(state, 1, { x: 0, y: 4 })
     const events: SimEvent[] = []
-    resolveShockwave(state, { x: 0, y: 4 }, events)
-    expect(state.enemies[0]?.cell).toEqual({ x: 1, y: 4 })
+    resolveShockwave(state, { x: 1, y: 4 }, events)
+    expect(state.enemies[0]?.cell).toEqual({ x: 0, y: 4 })
     expect(shockwaveOf(events).blocked).toEqual([1])
   })
 
@@ -3117,12 +3124,20 @@ describe('choix de la case', () => {
     expect(enemyDestination(state, state.enemies[0]!)).toEqual({ x: 4, y: 4 })
   })
 
-  it('est arrêté par le bord du plateau', () => {
+  it('replie sur l’autre axe quand l’axe préféré est bloqué, même contre le bord', () => {
+    // Le nom compte ici : le bord du plateau ne peut **pas** bloquer un gobelin.
+    // `Math.sign` ne le déplace jamais que vers l'intérieur, donc
+    // `enemyDestination` ne produit structurellement aucune case hors plateau
+    // tant que le joueur et le gobelin sont sur le plateau — ce qui est un
+    // invariant. C'est une asymétrie voulue avec l'onde de choc et l'aspiration,
+    // qui poussent de deux cases ou vers une cible arbitraire et peuvent donc
+    // bel et bien buter contre le bord.
     const state = bare()
     state.player = { x: 0, y: 0 }
     state.obstacles = [{ x: 7, y: 8 }]
     put(state, 1, { x: 8, y: 8 })
-    // dx = -8, dy = -8, bias 0 → horizontal vers (7,8), bloqué ; repli vertical.
+    // dx = -8, dy = -8, bias 0 → horizontal vers (7,8), bloqué par l'obstacle ;
+    // repli vertical vers (8,7).
     expect(enemyDestination(state, state.enemies[0]!)).toEqual({ x: 8, y: 7 })
   })
 })
@@ -3518,6 +3533,32 @@ describe('advanceIfCleared', () => {
     expect(state.ardeur).toBe(5)
   })
 
+  it('replace le joueur au centre AVANT de poser les braises du niveau suivant', () => {
+    // Deux transitions identiques depuis deux positions de départ opposées. Le
+    // replacement ayant lieu en premier, les deux vagues sont tirées depuis le
+    // centre et tombent donc exactement sur les mêmes cases. Si `beginWave`
+    // était appelé avant le replacement, les braises dépendraient de la position
+    // d'avant et les deux tirages différeraient — alors que l'assertion
+    // `state.player === START` du test voisin passerait dans les deux ordres,
+    // puisque le replacement est une simple affectation qui a lieu de toute
+    // façon. C'est cette régression-là qu'aucune autre assertion n'attrape.
+    const embersAfterTransition = (from: Cell): Cell[] => {
+      const state = bare(1234)
+      state.wave = wavesInLevel(1)
+      state.player = from
+      advanceIfCleared(state, [])
+      return state.embers.map((e) => e.cell)
+    }
+
+    const fromCorner = embersAfterTransition({ x: 0, y: 0 })
+    expect(fromCorner.length).toBeGreaterThan(0)
+    expect(fromCorner).toEqual(embersAfterTransition({ x: 8, y: 8 }))
+    for (const cell of fromCorner) {
+      expect(manhattan(cell, START)).toBeGreaterThanOrEqual(SPAWN_MIN_DISTANCE)
+      expect(manhattan(cell, START)).toBeLessThanOrEqual(SPAWN_MAX_DISTANCE)
+    }
+  })
+
   it('charge une nouvelle disposition d’obstacles au niveau suivant', () => {
     const state = bare()
     state.wave = wavesInLevel(1)
@@ -3911,10 +3952,30 @@ describe('la prévisualisation du §5.4', () => {
     expect(JSON.stringify(state)).toBe(before)
   })
 
-  it('donne exactement le même résultat que l’action réelle, hasard compris', () => {
+  it('donne exactement le même résultat que l’action réelle', () => {
     const { state } = newGame(7)
     const preview = applyAction(structuredClone(state), { t: 'step', to: state.player })
     const real = applyAction(state, { t: 'step', to: state.player })
+    expect(preview.state).toEqual(real.state)
+    expect(preview.events).toEqual(real.events)
+  })
+
+  it('reste exact quand l’action consomme du hasard', () => {
+    // Le test précédent joue un tour qui ne tire rien — ni apparition, ni
+    // renfort, ni passage de vague — donc il passerait aussi bien si le clone
+    // partageait son `rngState` avec la partie réelle, ou l'ignorait. Or c'est
+    // exactement la propriété sur laquelle repose toute la prévisualisation du
+    // §5.4. Ici on tue le dernier gobelin : le plateau se vide, la vague
+    // suivante démarre, `spawnEmber` tire — et le hasard doit avancer
+    // identiquement des deux côtés.
+    const state = bare()
+    state.enemies.push({ id: 1, kind: DEFAULT_KIND, cell: { x: 5, y: 4 }, bias: 0 })
+    const before = state.rngState
+
+    const preview = applyAction(structuredClone(state), { t: 'step', to: { x: 5, y: 4 } })
+    const real = applyAction(state, { t: 'step', to: { x: 5, y: 4 } })
+
+    expect(real.state.rngState).not.toBe(before)
     expect(preview.state).toEqual(real.state)
     expect(preview.events).toEqual(real.events)
   })
@@ -4080,17 +4141,28 @@ describe('§3.9 — récapitulatif des interactions', () => {
   it('Aspiration : pousse les gobelins à ≤ 2 de la cible, d’une case, VERS la cible', () => {
     const state = bare()
     put(state, 1, { x: 6, y: 2 })
-    applyAction(state, { t: 'vortex', target: { x: 6, y: 4 } })
-    expect(state.enemies[0]?.cell).toEqual({ x: 6, y: 3 })
+    const { events } = applyAction(state, { t: 'vortex', target: { x: 6, y: 4 } })
+    // On assure sur l'événement, pas sur la position de fin de tour : le gobelin
+    // tiré en (6,3) avance ensuite vers le joueur à l'étape 5 du même tour et
+    // termine en (5,3). Sa case finale ne dit donc rien de ce que l'aspiration a
+    // fait — c'est la même précaution que les deux lignes « onde de choc ».
+    expect(events).toContainEqual({
+      t: 'enemy-pull',
+      id: 1,
+      from: { x: 6, y: 2 },
+      to: { x: 6, y: 3 },
+    })
   })
 
   it('Aspiration : si bloqué, ne bouge pas — et ne tue jamais', () => {
     const state = bare()
     state.obstacles = [{ x: 6, y: 3 }]
     put(state, 1, { x: 6, y: 2 })
-    applyAction(state, { t: 'vortex', target: { x: 6, y: 4 } })
+    const { events } = applyAction(state, { t: 'vortex', target: { x: 6, y: 4 } })
+    expect(events).toContainEqual({ t: 'pull-blocked', id: 1, at: { x: 6, y: 2 } })
+    expect(events.some((e) => e.t === 'enemy-pull')).toBe(false)
+    // Vivant : ni l'aspiration ni le blocage ne tuent jamais.
     expect(state.enemies).toHaveLength(1)
-    expect(state.enemies[0]?.cell).toEqual({ x: 6, y: 2 })
   })
 
   it('Aspiration : peut vous exposer sans vous frapper', () => {
@@ -4163,31 +4235,86 @@ import { allCells, sameCell } from './grid'
 import { rngInt } from './rng'
 import type { GameState } from './state'
 
-/** Joue au hasard parmi les 243 actions encodables, en ignorant les refus. */
-function playRandomly(seed: number, turns: number): GameState[] {
+/**
+ * Politique minimale de survie : frapper un gobelin adjacent, sinon s'éloigner
+ * du plus proche, sinon jouer au hasard.
+ *
+ * Un pilote **purement** aléatoire ne convient pas, et ça a été mesuré : sur ces
+ * graines il meurt aux tours 1 à 4 sans jamais tuer un gobelin, et les invariants
+ * n'observent alors qu'une poignée de positions d'ouverture — répétées des
+ * centaines de fois, parce qu'une action refusée ne change rien à l'état. Il faut
+ * au minimum survivre pour traverser un meurtre, une onde de choc, un renfort et
+ * un passage de vague, c'est-à-dire les situations que ces invariants existent
+ * pour surveiller.
+ */
+function choose(state: GameState, rng: number): { action: Action; rng: number } {
+  const adjacent = state.enemies.find((e) => manhattan(e.cell, state.player) === 1)
+  if (adjacent !== undefined) {
+    return { action: { t: 'step', to: adjacent.cell }, rng }
+  }
+
+  const nearest = [...state.enemies].sort(
+    (a, b) => manhattan(a.cell, state.player) - manhattan(b.cell, state.player),
+  )[0]
+  if (nearest !== undefined) {
+    const away = [
+      { x: state.player.x + 1, y: state.player.y },
+      { x: state.player.x - 1, y: state.player.y },
+      { x: state.player.x, y: state.player.y + 1 },
+      { x: state.player.x, y: state.player.y - 1 },
+    ]
+      .filter(inBounds)
+      .sort((a, b) => manhattan(b, nearest.cell) - manhattan(a, nearest.cell))[0]
+    if (away !== undefined) {
+      return { action: { t: 'step', to: away }, rng }
+    }
+  }
+
+  // Plateau vide : une action au hasard, pour que la promenade explore aussi les
+  // Bonds et les aspirations plutôt que de seulement fuir et frapper.
+  const roll = rngInt(rng, 3 * SIZE * SIZE)
+  return { action: decodeAction(roll.value), rng: roll.state }
+}
+
+function playGame(seed: number, turns: number): GameState[] {
   const { state } = newGame(seed)
   const seen: GameState[] = [structuredClone(state)]
   let rng = seed ^ 0x9e3779b9
-  for (let i = 0; i < turns && !state.over; i += 1) {
-    const roll = rngInt(rng, 3 * 81)
-    rng = roll.state
-    let action: Action
-    try {
-      action = decodeAction(roll.value)
-    } catch {
-      continue
+  let attempts = 0
+  // Une action refusée ne consomme pas de tour ; elle ne doit donc pas consommer
+  // le budget non plus. Le garde-fou sur `attempts` empêche une politique qui ne
+  // proposerait que des coups illégaux de boucler indéfiniment.
+  while (seen.length <= turns && !state.over && attempts < turns * 50) {
+    attempts += 1
+    const chosen = choose(state, rng)
+    rng = chosen.rng
+    if (applyAction(state, chosen.action).ok) {
+      seen.push(structuredClone(state))
     }
-    applyAction(state, action)
-    seen.push(structuredClone(state))
   }
   return seen
 }
 
-const RUNS = [1, 2, 3, 7, 42, 1337].flatMap((seed) => playRandomly(seed, 300))
+const SEEDS = [1, 2, 3, 7, 11, 17, 42, 99, 123, 404, 1337, 2024, 5150, 8080, 9001, 31337]
+const RUNS = SEEDS.flatMap((seed) => playGame(seed, 300))
 
 describe('invariants', () => {
   it('a bien traversé des états variés', () => {
-    expect(RUNS.length).toBeGreaterThan(500)
+    // Compter les états ne suffit pas, et c'est l'erreur que faisait la version
+    // précédente : elle en comptait 559, dont environ 540 étaient des doublons
+    // produits par des actions refusées, pour six parties mortes au tour 4 sans
+    // un seul meurtre. On assure donc que la promenade atteint réellement les
+    // situations que les invariants ci-dessous surveillent.
+    //
+    // Seuils posés sous des valeurs mesurées : 16 graines donnent 214 états,
+    // jusqu'au tour 29, avec meurtres, Ardeur, renforts et passage de vague.
+    expect(RUNS.length).toBeGreaterThan(150)
+    expect(RUNS.some((s) => s.enemies.length > 0)).toBe(true)
+    expect(RUNS.some((s) => s.stats.kills > 0)).toBe(true)
+    expect(RUNS.some((s) => s.ardeur > 0)).toBe(true)
+    expect(RUNS.some((s) => s.wave > 1)).toBe(true)
+    expect(RUNS.some((s) => s.turn > 20)).toBe(true)
+    expect(RUNS.some((s) => s.over)).toBe(true)
   })
 
   it('ne met jamais deux gobelins sur la même case', () => {
