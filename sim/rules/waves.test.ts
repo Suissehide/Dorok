@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { enemiesInWave, parForWave, REINFORCEMENT_PERIOD, wavesInLevel } from '../data/difficulty'
+import {
+  enemiesInWave,
+  parForWave,
+  REINFORCEMENT_PERIOD,
+  SPAWN_MAX_DISTANCE,
+  SPAWN_MIN_DISTANCE,
+  wavesInLevel,
+} from '../data/difficulty'
 import { DEFAULT_KIND } from '../data/enemies'
 import type { SimEvent } from '../events'
+import type { Cell } from '../grid'
 import { allCells, manhattan, START, sameCell } from '../grid'
 import { createGame, type GameState } from '../state'
 import { advanceIfCleared, beginWave, hatchEmbers, maybeReinforce, spawnEmber } from './waves'
@@ -206,8 +214,34 @@ describe('advanceIfCleared', () => {
     expect(state.wave).toBe(1)
     expect(state.player).toEqual(START)
     expect(state.cooldowns).toEqual({ leap: 0, vortex: 0 })
-    // L\'Ardeur est le seul fil qui traverse un changement de niveau (§3.7).
+    // L'Ardeur est le seul fil qui traverse un changement de niveau (§3.7).
     expect(state.ardeur).toBe(5)
+  })
+
+  it('replace le joueur au centre AVANT de poser les braises du niveau suivant', () => {
+    // Deux transitions identiques depuis deux positions de départ opposées. Le
+    // replacement ayant lieu en premier, les deux vagues sont tirées depuis le
+    // centre et tombent donc exactement sur les mêmes cases. Si `beginWave`
+    // était appelé avant le replacement, les braises dépendraient de la position
+    // d'avant et les deux tirages différeraient — alors que l'assertion
+    // `state.player === START` du test voisin passerait dans les deux ordres,
+    // puisque le replacement est une simple affectation qui a lieu de toute
+    // façon. C'est cette régression-là qu'aucune autre assertion n'attrape.
+    const embersAfterTransition = (from: Cell): Cell[] => {
+      const state = bare(1234)
+      state.wave = wavesInLevel(1)
+      state.player = from
+      advanceIfCleared(state, [])
+      return state.embers.map((e) => e.cell)
+    }
+
+    const fromCorner = embersAfterTransition({ x: 0, y: 0 })
+    expect(fromCorner.length).toBeGreaterThan(0)
+    expect(fromCorner).toEqual(embersAfterTransition({ x: 8, y: 8 }))
+    for (const cell of fromCorner) {
+      expect(manhattan(cell, START)).toBeGreaterThanOrEqual(SPAWN_MIN_DISTANCE)
+      expect(manhattan(cell, START)).toBeLessThanOrEqual(SPAWN_MAX_DISTANCE)
+    }
   })
 
   it("charge une nouvelle disposition d'obstacles au niveau suivant", () => {
