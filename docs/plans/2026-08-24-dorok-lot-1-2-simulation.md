@@ -361,11 +361,13 @@ Attendu : 1 test passe, et le chemin affiché est bien `sim/grid.test.ts`.
 
 - [ ] **Step 11 : vérifier le lint et le typecheck**
 
+`front/src/` n'existe pas encore — c'est la tâche 2 qui le crée — et Biome échoue sur un chemin absent. On ne lint donc que `../sim` à cette étape ; `npm run lint` dans son entier devient exerçable à partir de la tâche 2.
+
 ```bash
-cd front && npm run lint && npm run typecheck
+cd front && npx biome check ../sim && npm run typecheck
 ```
 
-Attendu : les deux sortent en 0. Si Biome reformate, relancer `npm run format` puis `npm run lint`.
+Attendu : les deux sortent en 0. Si Biome veut reformater, lancer `npx biome check --write ../sim` puis revérifier.
 
 - [ ] **Step 12 : commit**
 
@@ -3304,8 +3306,8 @@ import { describe, expect, it } from 'vitest'
 import { enemiesInWave, parForWave, REINFORCEMENT_PERIOD, wavesInLevel } from '../data/difficulty'
 import { DEFAULT_KIND } from '../data/enemies'
 import type { SimEvent } from '../events'
-import { allCells, manhattan, START } from '../grid'
-import { createGame, type GameState, isFree } from '../state'
+import { allCells, manhattan, sameCell, START } from '../grid'
+import { createGame, type GameState } from '../state'
 import { advanceIfCleared, beginWave, hatchEmbers, maybeReinforce, spawnEmber } from './waves'
 
 function bare(seed = 1): GameState {
@@ -3524,8 +3526,7 @@ describe('advanceIfCleared', () => {
     expect(state.arena).not.toBe(before)
     expect(state.obstacles.length).toBeGreaterThan(0)
     // Le joueur ne doit jamais démarrer sur un obstacle.
-    expect(isFree(state, START) || state.player === START).toBe(true)
-    expect(state.obstacles.some((o) => o.x === START.x && o.y === START.y)).toBe(false)
+    expect(state.obstacles.some((o) => sameCell(o, START))).toBe(false)
   })
 
   it('paie le niveau 100 × son numéro', () => {
@@ -5324,7 +5325,7 @@ Attendu : ÉCHEC, commitlint refuse. Puis :
 git commit --allow-empty -m "chore: vérifie le hook commitlint"
 ```
 
-Attendu : succès. Retirer ce commit vide avec `git reset --hard HEAD~1`.
+Attendu : succès. Retirer ce commit vide avec `git reset HEAD~1` — **pas `--hard`** : le commit est vide, un reset simple suffit, et `--hard` sur une branche qui porte vingt tâches de travail est un outil disproportionné pour défaire un commit sans contenu.
 
 - [ ] **Step 4 : `.github/workflows/ci.yml`**
 
