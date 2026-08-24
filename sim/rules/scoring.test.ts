@@ -41,10 +41,22 @@ describe('Ardeur', () => {
   it('monte de 1 par meurtre et plafonne à 9', () => {
     const state = createGame(1)
     const events: SimEvent[] = []
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < ARDEUR_MAX; i += 1) {
       raiseArdeur(state, events)
     }
     expect(state.ardeur).toBe(ARDEUR_MAX)
+    expect(events).toHaveLength(ARDEUR_MAX)
+
+    // Au plafond, monter ne change rien — donc ça ne doit rien raconter. Sans
+    // cette assertion, retirer la garde de `raiseArdeur` passerait la suite
+    // entière, et le HUD ferait clignoter un compteur immobile à chaque meurtre
+    // au-delà de 9.
+    const atCeiling: SimEvent[] = []
+    for (let i = 0; i < 3; i += 1) {
+      raiseArdeur(state, atCeiling)
+    }
+    expect(state.ardeur).toBe(ARDEUR_MAX)
+    expect(atCeiling).toEqual([])
   })
 
   it('retient la meilleure Ardeur atteinte', () => {
