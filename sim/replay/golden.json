@@ -1,0 +1,18 @@
+{
+  "replay": {
+    "v": 1,
+    "rules": "5ac5395f334fa4bc",
+    "seed": 20260824,
+    "actions": [40, 41, 40, 39, 31, 40, 39, 30, 38, 37, 36, 45, 54, 63, 72, 73]
+  },
+  "expected": {
+    "score": 155,
+    "turn": 15,
+    "level": 1,
+    "wave": 2,
+    "over": true,
+    "kills": 3,
+    "bestArdeur": 2,
+    "reinforcements": 0
+  }
+}
