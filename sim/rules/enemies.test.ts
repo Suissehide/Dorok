@@ -81,12 +81,20 @@ describe('choix de la case', () => {
     expect(enemyDestination(state, state.enemies[0]!)).toEqual({ x: 4, y: 4 })
   })
 
-  it('est arrêté par le bord du plateau', () => {
+  it("replie sur l'autre axe quand l'axe préféré est bloqué, même contre le bord", () => {
+    // Le nom compte ici : le bord du plateau ne peut **pas** bloquer un gobelin.
+    // `Math.sign` ne le déplace jamais que vers l'intérieur, donc
+    // `enemyDestination` ne produit structurellement aucune case hors plateau
+    // tant que le joueur et le gobelin sont sur le plateau — ce qui est un
+    // invariant. C'est une asymétrie voulue avec l'onde de choc et l'aspiration,
+    // qui poussent de deux cases ou vers une cible arbitraire et peuvent donc
+    // bel et bien buter contre le bord.
     const state = bare()
     state.player = { x: 0, y: 0 }
     state.obstacles = [{ x: 7, y: 8 }]
     put(state, 1, { x: 8, y: 8 })
-    // dx = -8, dy = -8, bias 0 → horizontal vers (7,8), bloqué ; repli vertical.
+    // dx = -8, dy = -8, bias 0 → horizontal vers (7,8), bloqué par l'obstacle ;
+    // repli vertical vers (8,7).
     expect(enemyDestination(state, state.enemies[0]!)).toEqual({ x: 8, y: 7 })
   })
 })
