@@ -400,10 +400,19 @@ gobelins(niveau, vague) = min(1 + niveau ÷ 2 + vague, 10)       [division enti�
 | 3 | 3 | 3, 4, 5 | 12 |
 | 5 | 4 | 4, 5, 6, 7 | 22 |
 | 8 | 5 | 6, 7, 8, 9, 10 | 40 |
-| 12+ | 5 | plafonné à 10 | 50 |
+| 12 | 5 | 8, 9, 10, 10, 10 | 47 |
+| 16+ | 5 | plafonné à 10 partout | 50 |
 
-Les deux formules et le tableau vivent dans `sim/data/difficulty.ts`. **Ce sont des
-hypothèses**, calibrées au prototype (§3.10) et destinées à être révisées au lot 10.
+**Les deux formules font foi, pas le tableau.** Ce sont elles qui vivent dans
+`sim/data/difficulty.ts` et elles seules ; le tableau n'est qu'une lecture. La
+révision 2 y portait une ligne « 12+ : plafonné à 10, total 50 » qui était une
+erreur d'arithmétique de ma part : au niveau 12 la première vague vaut
+`1 + 12÷2 + 1 = 8`, et le plafond de 10 ne s'applique qu'aux trois dernières. Il ne
+mord sur les cinq vagues qu'à partir du **niveau 16**. Corrigé le 2026-08-24, après
+qu'un test l'a fait tomber à l'implémentation.
+
+**Ce sont des hypothèses**, calibrées au prototype (§3.10) et destinées à être
+révisées au lot 10.
 
 #### Le *par*, et les renforts
 
