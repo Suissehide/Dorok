@@ -1,0 +1,16 @@
+{
+  "name": "dorok",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["front"],
+  "scripts": {
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.4.5",
+    "@commitlint/cli": "^19.6.0",
+    "@commitlint/config-conventional": "^19.6.0",
+    "husky": "^9.1.7"
+  }
+}
